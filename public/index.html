@@ -181,6 +181,7 @@ var DEFPTS=[100,80,65,55,45,40,35,30,25,20,15,10];
 var MODS=['Futevôlei','Beach tennis','Vôlei de praia','Padel','Tênis','Outra'];
 var UNITS={duplas:{s:'Dupla',p:'Duplas',pl:'duplas'},jogadores:{s:'Jogador',p:'Jogadores',pl:'jogadores'},times:{s:'Time',p:'Times',pl:'times'}};
 var FASES={
+  reizinho:{nome:'Reizinho',desc:'Grupos de 4 jogadores, trocando de parceiro a cada jogo. No mata-mata, as duplas saem da classificação geral: o melhor 1º colocado com o 2º melhor 1º, o 3º melhor 1º com o próximo da lista, e assim por diante.'},
   grupos:{nome:'Grupos e mata-mata',desc:'Fase de grupos, todos contra todos, e depois chave eliminatória com oitavas, quartas, semifinal e final conforme o número de classificados.'},
   direto:{nome:'Só mata-mata',desc:'Chave eliminatória direta. Quando o número de participantes não completa a chave, os melhores cabeças de chave avançam direto.'},
   pontos:{nome:'Pontos corridos',desc:'Todos contra todos em um grupo único. Vence quem tiver mais vitórias, com o saldo de games como desempate.'},
@@ -322,7 +323,11 @@ function writeError(e){
 
 /* ---------- torneio: estado ---------- */
 function U(){return UNITS[(S&&S.unit)||'duplas']}
-function isGrupos(){return S.cfg.fase==='grupos'||S.cfg.fase==='pontos'}
+function isReiz(){return S.cfg.fase==='reizinho'}
+/* confrontos do grupo: no reizinho, 3 jogos trocando de parceiro */
+function pairsOf(n){return isReiz()?(n===4?[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]]:[]):rr(n)}
+function reizN(n){return Math.min(48,Math.max(8,Math.round(n/4)*4))}
+function isGrupos(){return isReiz()||S.cfg.fase==='grupos'||S.cfg.fase==='pontos'}
 function isDupla(){return S.cfg.fase==='dupla'}
 function gfmt(){return S.cfg.gfmt==='bo3'?'bo3':'um'}
 function kfmt(){return S.cfg.kfmt||(S.cfg.bo3===false?'um':'final3')}
@@ -334,9 +339,11 @@ function mkDuplas(N,ng,old){
   return out;
 }
 function freshT(o){
-  var ng=o.fase==='grupos'?o.ng:1;
+  var rz=o.fase==='reizinho';
+  if(rz){o.N=reizN(o.N);o.unit='jogadores'}
+  var ng=rz?o.N/4:(o.fase==='grupos'?o.ng:1);
   var T={v:4,id:o.id,owner:o.owner,nome:o.nome,mod:o.mod,unit:o.unit,criado:o.criado,
-    cfg:{N:o.N,ng:ng,k:Math.max(1,Math.min(2,Math.floor(o.N/ng))),extra:0,fase:o.fase,cross:true,third:true,gfmt:o.gfmt==='bo3'?'bo3':'um',kfmt:['um','final3','bo3'].indexOf(o.kfmt)>=0?o.kfmt:'final3',de2:true,seedLeague:true},
+    cfg:{N:o.N,ng:ng,k:rz?4:Math.max(1,Math.min(2,Math.floor(o.N/ng))),extra:0,fase:o.fase,cross:true,third:true,gfmt:o.gfmt==='bo3'?'bo3':'um',kfmt:['um','final3','bo3'].indexOf(o.kfmt)>=0?o.kfmt:'final3',de2:true,seedLeague:true},
     duplas:[],gm:{},ko:{},roster:{A:'',B:''},draft:null,etapaNome:'',saved:null};
   T.duplas=mkDuplas(o.N,ng,[]);
   return T;
@@ -383,15 +390,15 @@ function gmRes(key){
   return {done:false,wa:0,wb:0,pa:0,pb:0,aw:false};
 }
 function standings(g){
-  var ds=groupDuplas(g),pairs=rr(ds.length),m={},res=[],B3=(gfmt()==='bo3');
+  var ds=groupDuplas(g),pairs=pairsOf(ds.length),m={},res=[],B3=(gfmt()==='bo3');
   ds.forEach(function(d){m[d.id]={d:d,j:0,v:0,pro:0,con:0,sg:0,sc:0,g:g}});
   pairs.forEach(function(p,i){
-    var A=ds[p[0]],B=ds[p[1]];if(!A||!B)return;
+    var SA=[].concat(p[0]).map(function(j){return ds[j]}),SB=[].concat(p[1]).map(function(j){return ds[j]});
+    if(SA.concat(SB).some(function(d){return !d}))return;
     var r=gmRes(gmKey(g,i));if(!r.done)return;
-    m[A.id].j++;m[B.id].j++;m[A.id].pro+=r.pa;m[A.id].con+=r.pb;m[B.id].pro+=r.pb;m[B.id].con+=r.pa;
-    m[A.id].sg+=r.wa;m[A.id].sc+=r.wb;m[B.id].sg+=r.wb;m[B.id].sc+=r.wa;
-    if(r.aw)m[A.id].v++;else m[B.id].v++;
-    res.push({w:r.aw?A.id:B.id,l:r.aw?B.id:A.id});
+    SA.forEach(function(d){var x=m[d.id];x.j++;x.pro+=r.pa;x.con+=r.pb;x.sg+=r.wa;x.sc+=r.wb;if(r.aw)x.v++});
+    SB.forEach(function(d){var x=m[d.id];x.j++;x.pro+=r.pb;x.con+=r.pa;x.sg+=r.wb;x.sc+=r.wa;if(!r.aw)x.v++});
+    if(!isReiz())res.push({w:r.aw?SA[0].id:SB[0].id,l:r.aw?SB[0].id:SA[0].id});
   });
   var rows=ds.map(function(d){var x=m[d.id];x.saldo=x.pro-x.con;x.ssaldo=B3?x.sg-x.sc:0;return x});
   function h2h(x,y){var r=res.filter(function(z){return (z.w===x.d.id&&z.l===y.d.id)||(z.w===y.d.id&&z.l===x.d.id)})[0];
@@ -406,7 +413,7 @@ function standings(g){
   });
   return rows;
 }
-function groupDone(g){var n=groupDuplas(g).length;return n>1&&rr(n).every(function(p,i){return gmRes(gmKey(g,i)).done})}
+function groupDone(g){var n=groupDuplas(g).length;return n>1&&pairsOf(n).every(function(p,i){return gmRes(gmKey(g,i)).done})}
 function allDone(){return GN().every(function(_,g){return groupDuplas(g).length<2||groupDone(g)})}
 function cmpRow(a,b){return (a.pos-b.pos)||(b.r.v-a.r.v)||((b.r.ssaldo||0)-(a.r.ssaldo||0))||(b.r.saldo-a.r.saldo)||(b.r.pro-a.r.pro)||(a.g-b.g)}
 function qualifiers(){
@@ -435,18 +442,45 @@ function seedOrder(n){var s=[1,2];while(s.length<n){var m=s.length*2+1;s=s.flatM
 function roundName(size){return {2:'Final',4:'Semifinal',8:'Quartas de final',16:'Oitavas de final',32:'16 avos de final',64:'32 avos de final'}[size]||('Fase de '+size)}
 function gamesOf(m){var x=S.ko[m.id];return (x&&x.g)?x.g:G3()}
 function tally(m){return tallyG(gamesOf(m))}
+/* duplas do mata-mata: mesma colocação em grupos vizinhos (A+B, C+D...) */
+function reizSeeds(){
+  var q=qualifiers(),out=[],pares=[],ng=S.cfg.ng;
+  function at(g,pos){return q.filter(function(x){return x.g===g&&x.pos===pos})[0]}
+  /* ordem geral: colocação e depois desempenho, sem parceiros do mesmo grupo */
+  {
+    var l=q.slice().sort(cmpRow);
+    if(l.length%2){
+      var prox=[];GN().forEach(function(_,g){var r=standings(g)[+S.cfg.k];if(r)prox.push({r:r,pos:+S.cfg.k,g:g})});
+      if(prox.length)l.push(prox.sort(cmpRow)[0]);
+    }
+    while(l.length>1){
+      var x=l.shift(),i=0;while(i<l.length&&l[i].g===x.g)i++;
+      var y=l.splice(i<l.length?i:0,1)[0];
+      if(x.g===y.g)pares.some(function(o){
+        if(o[0].g===x.g||o[1].g===x.g)return false;
+        var t=o[1];o[1]=y;y=t;return true});
+      pares.push([x,y]);
+    }
+  }
+  pares.forEach(function(par,n){
+    var a=par[0],b=par[1],x=a.r.d,y=b.r.d,r={d:{id:x.id+'+'+y.id,ids:[x.id,y.id],name:x.name+' e '+y.name,p:[x.name,y.name]},g:n};
+    ['v','ssaldo','saldo','pro','j'].forEach(function(f){r[f]=a.r[f]+b.r[f]});
+    out.push({r:r,pos:Math.min(a.pos,b.pos),g:n,kind:'r',tag:(a.pos+1)+'º '+LET[a.g]+' + '+(b.pos+1)+'º '+LET[b.g]});
+  });
+  return out.sort(cmpRow);
+}
 function buildBracket(){
-  var seeds=qualifiers(),Q=seeds.length;
+  var seeds=isReiz()?reizSeeds():qualifiers(),Q=seeds.length;
   if(Q<2)return null;
   var size=Math.max(2,nextPow2(Q)),order=seedOrder(size),k=+S.cfg.k;
   var seedIdx={};seeds.forEach(function(x,i){seedIdx[x.r.d.id]=i});
   function team(s){var x=seeds[s-1];if(!x)return null;
-    var tag=(x.kind==='s')?('cabeça '+s):((x.pos+1)+'º Grupo '+LET[x.g]+(x.kind==='x'?' (melhor '+(x.pos+1)+'º)':'')+' · cabeça '+s);
+    var tag=(x.kind==='r')?x.tag:(x.kind==='s')?('cabeça '+s):((x.pos+1)+'º Grupo '+LET[x.g]+(x.kind==='x'?' (melhor '+(x.pos+1)+'º)':'')+' · cabeça '+s);
     return {id:x.r.d.id,name:x.r.d.name,tag:tag,g:x.g}}
   function at(g,pos){var x=seeds.filter(function(y){return y.g===g&&y.pos===pos})[0];
     return x?{id:x.r.d.id,name:x.r.d.name,tag:(pos+1)+'º Grupo '+LET[g],g:g}:null}
   var ng=S.cfg.ng;
-  var fixed=isGrupos()&&S.cfg.cross&&k===2&&!(+S.cfg.extra)&&(ng===2||ng===4||ng===8)&&Q===ng*2;
+  var fixed=!isReiz()&&isGrupos()&&S.cfg.cross&&k===2&&!(+S.cfg.extra)&&(ng===2||ng===4||ng===8)&&Q===ng*2;
   var rounds=[],r0=[],i;
   var KF=kfmt();
   function flag(m,fin){m.bo3=(KF==='bo3')||(KF==='final3'&&fin);return m}
@@ -470,6 +504,7 @@ function buildBracket(){
   function win(m){
     if(m.bye)return m.a||m.b;
     if(!(m.a&&m.b))return null;
+    var z=S.ko[m.id];if(z&&z.wo)return z.wo===m.a.id?m.a:(z.wo===m.b.id?m.b:null);
     if(m.bo3){var t=tally(m);return t.wa>=2?m.a:(t.wb>=2?m.b:null)}
     var x=S.ko[m.id];if(valid(x))return (+x.a>+x.b)?m.a:m.b;return null}
   function loser(m){var w=win(m);if(!w||m.bye)return null;return w.id===m.a.id?m.b:m.a}
@@ -504,6 +539,7 @@ function buildDE(){
     if(m.void)return null;
     if(m.bye)return m.av?m.b:m.a;
     if(!(m.a&&m.b))return null;
+    var z=S.ko[m.id];if(z&&z.wo)return z.wo===m.a.id?m.a:(z.wo===m.b.id?m.b:null);
     if(m.bo3){var t=tally(m);return t.wa>=2?m.a:(t.wb>=2?m.b:null)}
     var x=S.ko[m.id];if(valid(x))return (+x.a>+x.b)?m.a:m.b;
     return null;
@@ -569,7 +605,8 @@ function computeRanking(B){
   if(B.third&&!B.thirdW)return null;
   var order=[],seen={},by={};
   allDuplas().forEach(function(d){by[d.id]=d});
-  function add(t){if(t&&!seen[t.id]){seen[t.id]=1;order.push(by[t.id])}}
+  B.seeds.forEach(function(x){if(x.kind==='r')by[x.r.d.id]=x.r.d});
+  function add(t){if(t&&!seen[t.id]){seen[t.id]=1;var o=by[t.id];(o.ids||[]).forEach(function(i){seen[i]=1});order.push(o)}}
   add(B.champ);add(B.vice);
   var nr=B.rounds.length;
   if(B.third){add(B.thirdW);add(B.fourth)}
@@ -704,7 +741,7 @@ function onT(d){
 function tTabs(){
   var t=[],f=S.cfg.fase;
   if(!ro())t.push(['sorteio','Sorteio']);
-  if(f==='grupos')t.push(['grupos','Grupos'],['mata','Mata-mata']);
+  if(f==='grupos'||f==='reizinho')t.push(['grupos','Grupos'],['mata','Mata-mata']);
   else if(f==='pontos')t.push(['grupos','Tabela'],['mata','Resultado']);
   else t.push(['mata','Chave']);
   t.push(['compartilhar','Compartilhar']);
@@ -797,21 +834,23 @@ function novoState(){
   return ui.novo||(ui.novo={nome:'',mod:'Futevôlei',modOutra:'',unit:'duplas',fase:'grupos',N:16,ng:4,gfmt:'um',kfmt:'final3'});
 }
 function opts(from,to,sel,fmt){var h='';for(var i=from;i<=to;i++)h+='<option value="'+i+'"'+(i===sel?' selected':'')+'>'+(fmt?fmt(i):i)+'</option>';return h}
+function reizOpts(sel){return [8,12,16,20,24,28,32,36,40,44,48].map(function(v){return '<option value="'+v+'"'+(v===sel?' selected':'')+'>'+v+' ('+(v/4)+' grupos)</option>'}).join('')}
 function renderNovo(){
   if(!canCreate()){main('<div class="card"><h2>Sem permissão</h2><p class="hint">Só o dono e os criadores podem criar torneios.</p></div>');return}
   var n=novoState();
   var h='<div class="grid"><section class="card"><h2>Novo torneio</h2><div class="dl">';
   h+='<div class="field"><label for="nv-nome" class="fl">Nome do torneio</label><input type="text" id="nv-nome" data-nv="nome" value="'+esc(n.nome)+'" placeholder="Ex.: Etapa 1 - Copa Verão" style="flex:1;min-width:14em"></div>';
   h+='<div class="field"><label for="nv-mod" class="fl">Modalidade</label><select id="nv-mod" data-nv="mod">'+MODS.map(function(m){return '<option'+(m===n.mod?' selected':'')+'>'+m+'</option>'}).join('')+'</select>'+(n.mod==='Outra'?'<input type="text" id="nv-modo" data-nv="modOutra" value="'+esc(n.modOutra)+'" placeholder="Qual modalidade?">':'')+'</div>';
-  h+='<div class="field"><label for="nv-unit" class="fl">Quem joga</label><select id="nv-unit" data-nv="unit"><option value="duplas"'+(n.unit==='duplas'?' selected':'')+'>Duplas</option><option value="jogadores"'+(n.unit==='jogadores'?' selected':'')+'>Jogadores individuais</option><option value="times"'+(n.unit==='times'?' selected':'')+'>Times</option></select></div>';
-  h+='<div class="field"><label for="nv-N" class="fl">Número de '+UNITS[n.unit].pl+'</label><select id="nv-N" data-nv="N">'+opts(3,48,n.N)+'</select></div>';
+  if(n.fase!=='reizinho')h+='<div class="field"><label for="nv-unit" class="fl">Quem joga</label><select id="nv-unit" data-nv="unit"><option value="duplas"'+(n.unit==='duplas'?' selected':'')+'>Duplas</option><option value="jogadores"'+(n.unit==='jogadores'?' selected':'')+'>Jogadores individuais</option><option value="times"'+(n.unit==='times'?' selected':'')+'>Times</option></select></div>';
+  if(n.fase==='reizinho')h+='<div class="field"><label for="nv-N" class="fl">Número de jogadores</label><select id="nv-N" data-nv="N">'+reizOpts(reizN(n.N))+'</select></div>';
+  else h+='<div class="field"><label for="nv-N" class="fl">Número de '+UNITS[n.unit].pl+'</label><select id="nv-N" data-nv="N">'+opts(3,48,n.N)+'</select></div>';
   if(n.fase==='grupos')h+='<div class="field"><label for="nv-ng" class="fl">Grupos</label><select id="nv-ng" data-nv="ng">'+opts(1,Math.max(1,Math.min(12,Math.floor(n.N/2))),Math.min(n.ng,Math.floor(n.N/2)))+'</select></div>';
   h+='</div></section><section class="card"><h2>Tipo de torneio</h2><div class="opts">';
   Object.keys(FASES).forEach(function(k){
     h+='<label class="opt'+(n.fase===k?' on':'')+'"><input type="radio" name="fase" value="'+k+'" data-nv="fase"'+(n.fase===k?' checked':'')+'><span class="o-t">'+FASES[k].nome+'</span><span class="o-d">'+FASES[k].desc+'</span></label>';
   });
   h+='</div><div class="dl" style="margin-top:14px">';
-  if(n.fase==='grupos'||n.fase==='pontos')h+='<div class="field"><label for="nv-gfmt" class="fl">Jogos da fase de grupos</label><select id="nv-gfmt" data-nv="gfmt"><option value="um"'+(n.gfmt!=='bo3'?' selected':'')+'>Jogo único</option><option value="bo3"'+(n.gfmt==='bo3'?' selected':'')+'>Melhor de 3 (3º jogo só se 1 × 1)</option></select></div>';
+  if(n.fase==='grupos'||n.fase==='pontos'||n.fase==='reizinho')h+='<div class="field"><label for="nv-gfmt" class="fl">Jogos da fase de grupos</label><select id="nv-gfmt" data-nv="gfmt"><option value="um"'+(n.gfmt!=='bo3'?' selected':'')+'>Jogo único</option><option value="bo3"'+(n.gfmt==='bo3'?' selected':'')+'>Melhor de 3 (3º jogo só se 1 × 1)</option></select></div>';
   if(n.fase!=='pontos')h+='<div class="field"><label for="nv-kfmt" class="fl">'+(n.fase==='dupla'?'Jogos da dupla eliminatória':'Jogos do mata-mata')+'</label><select id="nv-kfmt" data-nv="kfmt">'+kfOpts(n.kfmt,n.fase==='dupla')+'</select></div>';
   h+='</div><div class="row" style="margin-top:14px"><button class="b p" id="criar">Criar torneio</button><button class="b" data-nav="home">Cancelar</button></div></section></div>';
   main(h);
@@ -875,6 +914,7 @@ function doDraw(){
   var L=ligaOf(S.owner),duplas=S.unit==='duplas';
   var A=lines(S.roster.A),B=duplas?lines(S.roster.B):[],n=duplas?Math.min(A.length,B.length):A.length;
   if(n<2){toast(duplas?'Informe pelo menos 2 jogadores em cada lista':'Informe pelo menos 2 nomes');return}
+  if(isReiz()&&(n%4||n<8)){toast('O reizinho precisa de 8, 12, 16, 20... jogadores');return}
   var pairs=[],i,sobras=[];
   if(duplas){
     var As=shuffle(A),Bs=shuffle(B);
@@ -883,7 +923,7 @@ function doDraw(){
   }else{
     for(i=0;i<n;i++)pairs.push({name:A[i],p:[A[i]],score:leaguePts(L,A[i])});
   }
-  var ng=isGrupos()?Math.max(1,Math.min(S.cfg.ng,Math.floor(n/2))):1;
+  var ng=isReiz()?n/4:isGrupos()?Math.max(1,Math.min(S.cfg.ng,Math.floor(n/2))):1;
   var order=shuffle(pairs);
   if(S.cfg.seedLeague!==false)order.sort(function(a,b){return b.score-a.score});
   var out=[];
@@ -948,10 +988,10 @@ function renderGrupos(){
   var tb=B3?'vitórias, saldo de jogos, saldo de pontos, pontos feitos e confronto direto':'vitórias, saldo, games feitos e confronto direto';
   var h='<div class="bar"><p>'+(isPontos()?'Todos jogam contra todos. '+how+' A tabela ordena por '+tb+'.':'Cada '+u.s.toLowerCase()+' joga contra todos os outros do grupo. '+how+' Quem se classifica aparece em azul e entra na chave automaticamente. Desempate: '+tb+'.')+'</p><span class="badge '+(allDone()?'ok':'warn')+'">'+(allDone()?(isPontos()?'Jogos encerrados':'Grupos encerrados'):'Em andamento')+'</span></div><div class="grid">';
   GN().forEach(function(n,g){
-    var ds=groupDuplas(g),pairs=rr(ds.length);
+    var ds=groupDuplas(g),pairs=pairsOf(ds.length);
     h+='<section class="card"><h2>'+(isPontos()?'Classificação':'Grupo '+n)+' <span class="badge '+(groupDone(g)?'ok':'')+'" id="gb'+g+'">'+(groupDone(g)?'Encerrado':'')+'</span></h2><div class="tw" id="st'+g+'"></div><div class="games">';
     pairs.forEach(function(p,i){
-      var A=ds[p[0]],B=ds[p[1]],r=S.gm[gmKey(g,i)]||{a:'',b:''};
+      var side=function(q){return {name:[].concat(q).map(function(j){return ds[j].name}).join(' e ')}},A=side(p[0]),B=side(p[1]),r=S.gm[gmKey(g,i)]||{a:'',b:''};
       if(B3){h+=g3Html(g,i,A,B);return}
       h+='<div class="gm"><span class="n">Jogo '+(i+1)+'</span><span class="t r" id="ta'+g+'_'+i+'">'+esc(A.name)+'</span><span class="sc"><input class="s" inputmode="numeric" type="text" data-g="'+g+'" data-i="'+i+'" data-s="a" value="'+esc(r.a)+'" aria-label="Placar '+esc(A.name)+'"'+D+'> x <input class="s" inputmode="numeric" type="text" data-g="'+g+'" data-i="'+i+'" data-s="b" value="'+esc(r.b)+'" aria-label="Placar '+esc(B.name)+'"'+D+'></span><span class="t" id="tb'+g+'_'+i+'">'+esc(B.name)+'</span></div>';
     });
@@ -969,7 +1009,7 @@ function paintGroup(g){
   $('#st'+g).innerHTML=h+'</tbody></table>';
   var b=$('#gb'+g);if(b){b.textContent=groupDone(g)?'Encerrado':'';b.className='badge '+(groupDone(g)?'ok':'')}
   if(B3)return;
-  rr(rows.length).forEach(function(p,i){
+  pairsOf(rows.length).forEach(function(p,i){
     var r=S.gm[gmKey(g,i)],ta=$('#ta'+g+'_'+i),tb=$('#tb'+g+'_'+i);if(!ta)return;
     var v=valid(r);ta.className='t r'+(v&&+r.a>+r.b?' w':'');tb.className='t'+(v&&+r.b>+r.a?' w':'');
   });
@@ -1028,11 +1068,12 @@ function renderMata(){
 }
 function kmHtml(B,m,label){
   var D=dis(),w=B.win(m),ready=!!(m.a&&m.b&&!m.bye),t3=m.bo3?tally(m):null,n3=!!(t3&&t3.need3&&ready),x=S.ko[m.id]||{a:'',b:''};
-  var h='<div class="km"><div class="id">'+label+(m.bye?' · vaga direta':'')+(m.bo3?' · melhor de 3'+(ready?(n3?' · terceiro jogo':' · terceiro jogo só se 1 × 1'):''):'')+'</div>';
+  var h='<div class="km"><div class="id">'+label+(m.bye?' · BYE':'')+(m.bo3?' · melhor de 3'+(ready?(n3?' · terceiro jogo':' · terceiro jogo só se 1 × 1'):''):'')+'</div>';
   ['a','b'].forEach(function(sd){
     var t=m[sd],isW=w&&t&&w.id===t.id&&!m.bye;
-    h+='<div class="tm'+(isW?' win':'')+'"><div class="tn'+(t?'':' tbd')+'">'+(t?esc(t.name)+(t.tag?'<small>'+esc(t.tag)+'</small>':''):(((m.av!==undefined)?(sd==='a'?m.av:m.bv):m.bye)?'Folga':'A definir'))+'</div>';
+    h+='<div class="tm'+(isW?' win':'')+'"><div class="tn'+(t?'':' tbd')+'">'+(t?esc(t.name)+(t.tag?'<small>'+esc(t.tag)+'</small>':'')+(m.bye?'<small>Avança direto</small>':'')+(ready&&!D&&!x.wo?'<button class="b" style="font-size:.7rem;padding:2px 6px" data-wo="'+m.id+'|'+esc(m[sd==='a'?'b':'a'].id)+'">Não compareceu (W.O.)</button>':''):(((m.av!==undefined)?(sd==='a'?m.av:m.bv):m.bye)?'BYE':'A definir'))+'</div>';
     if(!ready)h+='<span></span>';
+    else if(x.wo)h+='<b>'+(isW?'Vence':'W.O.')+'</b>';
     else if(m.bo3){
       h+='<span class="gs">';
       for(var i=0;i<(n3?3:2);i++)h+='<input class="s sm" inputmode="numeric" type="text" data-ko="'+m.id+'" data-gi="'+i+'" data-s="'+sd+'" value="'+esc(t3.g[i][sd])+'" aria-label="Jogo '+(i+1)+' placar '+esc(t.name)+'"'+D+'>';
@@ -1040,6 +1081,7 @@ function kmHtml(B,m,label){
     }else h+='<input class="s" inputmode="numeric" type="text" data-ko="'+m.id+'" data-s="'+sd+'" value="'+esc(x[sd])+'" aria-label="Placar '+esc(t.name)+'"'+D+'>';
     h+='</div>';
   });
+  if(x.wo&&!D)h+='<div class="tm"><button class="b" data-wo="'+m.id+'|">Desfazer W.O.</button></div>';
   return h+'</div>';
 }
 
@@ -1110,14 +1152,15 @@ function renderAjustes(){
   h+='<section class="card"><h2>Torneio</h2><div class="dl"><div class="field"><label for="t-nome" class="fl">Nome</label><input type="text" id="t-nome" data-tn="nome" value="'+esc(S.nome)+'" style="flex:1;min-width:12em"></div>';
   h+='<div class="field"><label for="t-mod" class="fl">Modalidade</label><input type="text" id="t-mod" data-tn="mod" value="'+esc(S.mod)+'" style="flex:1;min-width:12em"></div></div></section>';
   h+='<section class="card"><h2>Formato</h2><div class="dl"><div class="field"><label for="fase" class="fl">Tipo</label><select id="fase">'+Object.keys(FASES).map(function(k){return '<option value="'+k+'"'+(f===k?' selected':'')+'>'+FASES[k].nome+'</option>'}).join('')+'</select></div>';
-  h+='<div class="field"><label for="N" class="fl">'+u.p+'</label><select id="N">'+opts(3,48,c.N)+'</select></div>';
+  h+='<div class="field"><label for="N" class="fl">'+u.p+'</label><select id="N">'+(f==='reizinho'?reizOpts(c.N):opts(3,48,c.N))+'</select></div>';
+  if(f==='reizinho')h+='<div class="field"><label for="k" class="fl">Classificados por grupo</label><select id="k">'+opts(1,4,c.k)+'</select></div>';
   if(f==='grupos'){
     h+='<div class="field"><label for="ng" class="fl">Grupos</label><select id="ng">'+opts(1,Math.max(1,Math.min(12,Math.floor(c.N/2))),c.ng)+'</select></div>';
     h+='<div class="field"><label for="k" class="fl">Classificados por grupo</label><select id="k">'+opts(1,Math.max(1,maxSz),c.k)+'</select></div>';
     h+='<div class="field"><label for="extra" class="fl">Vagas extras</label><select id="extra">'+opts(0,c.ng,c.extra,function(i){return i===0?'Nenhuma':(i+' melhor'+(i>1?'es':'')+' '+(c.k+1)+'º'+(i>1?'s':''))})+'</select></div>';
     h+='<div class="field"><label for="cross" class="fl">Cruzamento</label><select id="cross"><option value="1"'+(c.cross?' selected':'')+'>1º × 2º do grupo oposto (4 grupos, 2 por grupo)</option><option value="0"'+(!c.cross?' selected':'')+'>Pela ordem geral de classificação</option></select></div>';
   }
-  if(f==='grupos'||f==='pontos')h+='<div class="field"><label for="gfmt" class="fl">Jogos da fase de grupos</label><select id="gfmt"><option value="um"'+(gfmt()!=='bo3'?' selected':'')+'>Jogo único</option><option value="bo3"'+(gfmt()==='bo3'?' selected':'')+'>Melhor de 3 (3º jogo só se 1 × 1)</option></select></div>';
+  if(f==='grupos'||f==='pontos'||f==='reizinho')h+='<div class="field"><label for="gfmt" class="fl">Jogos da fase de grupos</label><select id="gfmt"><option value="um"'+(gfmt()!=='bo3'?' selected':'')+'>Jogo único</option><option value="bo3"'+(gfmt()==='bo3'?' selected':'')+'>Melhor de 3 (3º jogo só se 1 × 1)</option></select></div>';
   if(f!=='pontos'){
     if(f!=='dupla')h+='<div class="field"><label for="third" class="fl">Disputa de 3º lugar</label><select id="third"><option value="1"'+(c.third!==false?' selected':'')+'>Sim</option><option value="0"'+(c.third===false?' selected':'')+'>Não</option></select></div>';
     h+='<div class="field"><label for="kfmt" class="fl">'+(f==='dupla'?'Jogos da dupla eliminatória':'Jogos do mata-mata')+'</label><select id="kfmt">'+kfOpts(kfmt(),f==='dupla')+'</select></div>';
@@ -1129,6 +1172,7 @@ function renderAjustes(){
     h+='<p class="hint" style="margin:12px 0 0">'+c.N+' '+u.pl+' → chave de <b>'+Pd+'</b>'+(Pd>c.N?' com <b>'+(Pd-c.N)+' vaga'+(Pd-c.N>1?'s diretas':' direta')+'</b> para os melhores cabeças':'')+'. Total de jogos: de <b>'+(2*c.N-2)+'</b> a <b>'+(2*c.N-1)+'</b>.</p>';
   }else if(f!=='pontos'){
     var Q=isGrupos()?(function(){var t=0;sz.forEach(function(n){t+=Math.min(c.k,n)});return t+Math.min(+c.extra||0,sz.filter(function(n){return n>c.k}).length)})():c.N;
+    if(f==='reizinho')Q=Math.ceil(c.ng*c.k/2);
     var size=Math.max(2,nextPow2(Math.max(2,Q)));
     h+='<p class="hint" style="margin:12px 0 0">'+c.N+' '+u.pl+(isGrupos()?' em grupos de '+sz.join(', '):'')+' → <b>'+Q+' na chave</b>, começando em <b>'+roundName(size).toLowerCase()+'</b>'+(size>Q?' com <b>'+(size-Q)+' vaga'+(size-Q>1?'s diretas':' direta')+'</b> para os melhores cabeças':'')+'.</p>';
   }
@@ -1153,6 +1197,9 @@ function applyCfg(id,val){
   else if(id==='gfmt'){c.gfmt=val==='bo3'?'bo3':'um';S.gm={};S.ko={}}
   else if(id==='kfmt'){c.kfmt=val;S.ko={}}
   else if(id==='de2'){c.de2=val==='1';delete S.ko.gf2}
+  if(c.fase==='reizinho'&&(id==='fase'||id==='N')){
+    c.N=reizN(c.N);c.ng=c.N/4;c.extra=0;if(id==='fase')c.k=4;S.unit='jogadores';S.duplas=mkDuplas(c.N,c.ng,S.duplas);
+  }
   var mx=Math.max.apply(null,sizesOf(c.N,c.ng));if(c.k>mx)c.k=mx;
   if(c.extra>c.ng)c.extra=c.ng;
 }
@@ -1373,6 +1420,13 @@ document.addEventListener('change',function(e){
     if(!tabOk(view.tab))view.tab=defaultTab();
     saveT();render();toast('Formato atualizado');
   }
+});
+
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-wo]');if(!b||!S||ro())return;
+  var p=b.dataset.wo.split('|');
+  if(p[1])S.ko[p[0]]={wo:p[1]};else delete S.ko[p[0]];
+  saveT();(isDupla()?renderDupla:renderMata)();
 });
 
 /* ---------- início ---------- */
