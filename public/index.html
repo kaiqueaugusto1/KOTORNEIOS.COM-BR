@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><script type="text/javascript" src="https://me.kes.v2.scr.kaspersky-labs.com/7EA5E9BB-55E1-4C31-9C21-4943DDFED2E4/main.js?attr=HgALzOmocplzUuj3W0_8SDrXTkKpkMajC2JP-DV3Pvl_Z03SOzWfEvn5GxG9ROlkSiJ8fdNt0p1oURoJae2tsEUvfLIvGIkRhPAjtxDZZSQ0wIxIl7fJdU_6u5EOzqb5Psr_yMdzhewulQMHOk81qKj4OXw6IZ0EJ0nZlfB8x3u7Jtca54I7-D8N09XjFFLYnOZBuw4_nwENrEA_vHGGaVYeQ_InarrmJkxfVwDHZg2bPBOULn2S6eI9dvUGWPRvpgrl3VLRaVsQUINZ1lMvwg" charset="UTF-8"></script><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>KO Torneios</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -326,6 +326,7 @@ function U(){return UNITS[(S&&S.unit)||'duplas']}
 function isReiz(){return S.cfg.fase==='reizinho'}
 /* confrontos do grupo: no reizinho, 3 jogos trocando de parceiro */
 function pairsOf(n){return isReiz()?(n===4?[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]]:[]):rr(n)}
+function isCruz(){return isReiz()&&S.cfg.dupForm==='cruzado'&&S.cfg.ng===3}
 function reizN(n){return Math.min(48,Math.max(8,Math.round(n/4)*4))}
 function isGrupos(){return isReiz()||S.cfg.fase==='grupos'||S.cfg.fase==='pontos'}
 function isDupla(){return S.cfg.fase==='dupla'}
@@ -422,7 +423,7 @@ function qualifiers(){
     allDuplas().forEach(function(d,i){seeds.push({r:{d:d,v:0,ssaldo:0,saldo:0,pro:0,j:0,g:-1-i},pos:i,g:-1-i,kind:'s'})});
     return seeds;
   }
-  var k=+S.cfg.k,cand=[];
+  var k=isCruz()?2:+S.cfg.k,cand=[];
   GN().forEach(function(_,g){
     standings(g).forEach(function(r,pos){
       if(pos<k)seeds.push({r:r,pos:pos,g:g,kind:'q'});
@@ -430,7 +431,7 @@ function qualifiers(){
     });
   });
   cand.sort(cmpRow);
-  seeds=seeds.concat(cand.slice(0,+S.cfg.extra||0));
+  seeds=seeds.concat(cand.slice(0,isCruz()?2:(+S.cfg.extra||0)));
   seeds.sort(cmpRow);
   return seeds;
 }
@@ -446,8 +447,12 @@ function tally(m){return tallyG(gamesOf(m))}
 function reizSeeds(){
   var q=qualifiers(),out=[],pares=[],ng=S.cfg.ng;
   function at(g,pos){return q.filter(function(x){return x.g===g&&x.pos===pos})[0]}
+  if(isCruz()){
+    /* 1ºA+2ºB, 1ºB+2ºC, 1ºC+2ºA e os dois melhores 3ºs */
+    for(var g=0;g<3;g++){var a=at(g,0),b=at((g+1)%3,1);if(a&&b)pares.push([a,b])}
+    var t=q.filter(function(x){return x.pos===2}).sort(cmpRow);if(t.length===2)pares.push(t);
+  }else{
   /* ordem geral: colocação e depois desempenho, sem parceiros do mesmo grupo */
-  {
     var l=q.slice().sort(cmpRow);
     if(l.length%2){
       var prox=[];GN().forEach(function(_,g){var r=standings(g)[+S.cfg.k];if(r)prox.push({r:r,pos:+S.cfg.k,g:g})});
@@ -1153,7 +1158,9 @@ function renderAjustes(){
   h+='<div class="field"><label for="t-mod" class="fl">Modalidade</label><input type="text" id="t-mod" data-tn="mod" value="'+esc(S.mod)+'" style="flex:1;min-width:12em"></div></div></section>';
   h+='<section class="card"><h2>Formato</h2><div class="dl"><div class="field"><label for="fase" class="fl">Tipo</label><select id="fase">'+Object.keys(FASES).map(function(k){return '<option value="'+k+'"'+(f===k?' selected':'')+'>'+FASES[k].nome+'</option>'}).join('')+'</select></div>';
   h+='<div class="field"><label for="N" class="fl">'+u.p+'</label><select id="N">'+(f==='reizinho'?reizOpts(c.N):opts(3,48,c.N))+'</select></div>';
-  if(f==='reizinho')h+='<div class="field"><label for="k" class="fl">Classificados por grupo</label><select id="k">'+opts(1,4,c.k)+'</select></div>';
+  if(f==='reizinho')h+='<div class="field"><label for="dupForm" class="fl">Formação das duplas</label><select id="dupForm"><option value="geral"'+(c.dupForm!=='cruzado'?' selected':'')+'>Classificação geral</option><option value="cruzado"'+(c.dupForm==='cruzado'?' selected':'')+'>Cruzado: 1º A + 2º B (3 grupos)</option></select></div>';
+  if(f==='reizinho'&&c.dupForm==='cruzado')h+='<p class="hint">'+(c.ng===3?'1º A + 2º B, 1º B + 2º C, 1º C + 2º A e os dois melhores 3ºs, direto na semifinal.':'O formato cruzado vale só para 12 jogadores (3 grupos). Com '+c.N+', vale a classificação geral.')+'</p>';
+  if(f==='reizinho'&&!isCruz())h+='<div class="field"><label for="k" class="fl">Classificados por grupo</label><select id="k">'+opts(1,4,c.k)+'</select></div>';
   if(f==='grupos'){
     h+='<div class="field"><label for="ng" class="fl">Grupos</label><select id="ng">'+opts(1,Math.max(1,Math.min(12,Math.floor(c.N/2))),c.ng)+'</select></div>';
     h+='<div class="field"><label for="k" class="fl">Classificados por grupo</label><select id="k">'+opts(1,Math.max(1,maxSz),c.k)+'</select></div>';
@@ -1172,7 +1179,7 @@ function renderAjustes(){
     h+='<p class="hint" style="margin:12px 0 0">'+c.N+' '+u.pl+' → chave de <b>'+Pd+'</b>'+(Pd>c.N?' com <b>'+(Pd-c.N)+' vaga'+(Pd-c.N>1?'s diretas':' direta')+'</b> para os melhores cabeças':'')+'. Total de jogos: de <b>'+(2*c.N-2)+'</b> a <b>'+(2*c.N-1)+'</b>.</p>';
   }else if(f!=='pontos'){
     var Q=isGrupos()?(function(){var t=0;sz.forEach(function(n){t+=Math.min(c.k,n)});return t+Math.min(+c.extra||0,sz.filter(function(n){return n>c.k}).length)})():c.N;
-    if(f==='reizinho')Q=Math.ceil(c.ng*c.k/2);
+    if(f==='reizinho')Q=isCruz()?4:Math.ceil(c.ng*c.k/2);
     var size=Math.max(2,nextPow2(Math.max(2,Q)));
     h+='<p class="hint" style="margin:12px 0 0">'+c.N+' '+u.pl+(isGrupos()?' em grupos de '+sz.join(', '):'')+' → <b>'+Q+' na chave</b>, começando em <b>'+roundName(size).toLowerCase()+'</b>'+(size>Q?' com <b>'+(size-Q)+' vaga'+(size-Q>1?'s diretas':' direta')+'</b> para os melhores cabeças':'')+'.</p>';
   }
@@ -1190,6 +1197,7 @@ function applyCfg(id,val){
   }
   else if(id==='N'){c.N=+val;c.ng=Math.max(1,Math.min(c.ng,Math.floor(c.N/2)));S.duplas=mkDuplas(c.N,c.ng,S.duplas);restructure()}
   else if(id==='ng'){c.ng=+val;S.duplas=mkDuplas(c.N,c.ng,S.duplas);restructure()}
+  else if(id==='dupForm'){c.dupForm=val==='cruzado'?'cruzado':'geral';S.ko={}}
   else if(id==='k'){c.k=+val;S.ko={}}
   else if(id==='extra'){c.extra=+val;S.ko={}}
   else if(id==='cross'){c.cross=val==='1';S.ko={}}
@@ -1415,7 +1423,7 @@ document.addEventListener('change',function(e){
   if(d.tn){render();renderNav();return}
   if(d.gsel){S.duplas.filter(function(x){return x.id===d.gsel})[0].g=+el.value;restructure();saveT();render();toast('Movido. Placares apagados');return}
   if(el.id==='seedL'){S.cfg.seedLeague=el.checked;saveT();return}
-  if(['fase','N','ng','k','extra','cross','third','gfmt','kfmt','de2'].indexOf(el.id)>=0){
+  if(['fase','N','ng','dupForm','k','extra','cross','third','gfmt','kfmt','de2'].indexOf(el.id)>=0){
     applyCfg(el.id,el.value);
     if(!tabOk(view.tab))view.tab=defaultTab();
     saveT();render();toast('Formato atualizado');
